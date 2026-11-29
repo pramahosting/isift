@@ -1,0 +1,2 @@
+Copy these files over the same paths in your repo root (folder containing Dockerfile, backend, frontend).
+Replaces 13 files; nothing else changes. See chat for what each fix does.

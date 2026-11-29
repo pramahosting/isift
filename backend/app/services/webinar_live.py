@@ -19,7 +19,10 @@ def is_attendee(p: dict) -> bool: return bool(p.get("attendee"))
 
 async def _send(ws, msg: dict):
     import json
-    try: await ws.send_text(json.dumps(msg))
+    try: await asyncio.wait_for(ws.send_text(json.dumps(msg)), 5.0)
+    except asyncio.TimeoutError:
+        try: await ws.close()
+        except Exception: pass
     except Exception: pass
 
 def settings_of(state: dict) -> dict: return (state.get("web") or {}).get("settings") or {}

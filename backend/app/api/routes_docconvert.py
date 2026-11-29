@@ -29,8 +29,8 @@ def _pool():
     if _POOL is None:
         import multiprocessing, os
         from concurrent.futures import ProcessPoolExecutor
-        n = int(os.environ.get("DOCCONVERT_WORKERS") or max(2, min(4, (os.cpu_count() or 2))))
-        _POOL = ProcessPoolExecutor(max_workers=n, mp_context=multiprocessing.get_context("spawn"))
+        n = int(os.environ.get("DOCCONVERT_WORKERS") or 2)
+        _POOL = ProcessPoolExecutor(max_workers=n, mp_context=multiprocessing.get_context("spawn"), max_tasks_per_child=int(os.environ.get("DOCCONVERT_RECYCLE") or 25))      # a worker is replaced after 25 jobs so PDF and Office libraries cannot slowly fill memory
     return _POOL
 
 
@@ -39,7 +39,7 @@ async def _warm_workers():
     """Start the conversion workers when the app starts, so the first conversion is not slowed by loading the libraries."""
     try:
         pool = _pool(); loop = asyncio.get_running_loop()
-        for _ in range(pool._max_workers): loop.run_in_executor(pool, dc.warm)
+        loop.run_in_executor(pool, dc.warm)          # one worker is made ready now; the pool starts the others only when several conversions arrive together
     except Exception: log.warning("Conversion workers could not be started early")
 
 
@@ -51,8 +51,10 @@ async def _go(fn, *args):
     except (OSError, RuntimeError) as exc:
         if exc.__class__.__name__ in ("BrokenProcessPool", "PermissionError", "OSError", "RuntimeError"):
             log.warning("Worker pool unavailable (%s); converting in a thread", exc.__class__.__name__)
-            try: _POOL = None
+            try:
+                if _POOL is not None: _POOL.shutdown(wait=False, cancel_futures=True)
             except Exception: pass
+            _POOL = None
             return await asyncio.to_thread(fn, *args)
         raise
 
@@ -78,7 +80,7 @@ async def _pdf_wp(raw: bytes, exact: bool) -> dict:
     if not exact: return await _go(dc.pdf_to_wp, raw, False)
     n = await _go(dc.pdf_page_count, raw)
     if n <= 4: return await _go(dc.pdf_to_wp_exact, raw, None)
-    workers = max(2, min(4, __import__("os").cpu_count() or 2)); size = max(2, -(-n // workers))
+    workers = max(2, _pool()._max_workers); size = max(2, -(-n // workers))
     parts = await asyncio.gather(*[_go(dc.pdf_to_wp_exact, raw, list(range(i, min(n, i + size)))) for i in range(0, n, size)])
     notes = list(dict.fromkeys(x for p in parts for x in p["notes"]))
     return {"html": "".join(p["html"] for p in parts), "pages": n, "notes": notes}

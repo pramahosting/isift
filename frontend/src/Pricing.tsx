@@ -18,7 +18,7 @@ const API=()=>import.meta.env.VITE_API_BASE||(import.meta.env.VITE_DEMO_MODE==='
 /** The price list the administrator keeps in Admin Console > Commercial > Pricing. Re-read each time a page that shows prices opens, so a change shows at once. */
 export function useLivePlans(){
   const [d,setD]=useState<{currency:string;plans:LivePlan[];tiers?:Record<string,Tier[]>}|null>(null);
-  useEffect(()=>{let on=true;const get=()=>fetch(API()+'/billing/plans?t='+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(x=>on&&x.plans&&setD(x)).catch(()=>{});get();const t=setInterval(get,30000);return()=>{on=false;clearInterval(t)}},[]);
+  useEffect(()=>{let on=true;const get=()=>fetch(API()+'/billing/plans?t='+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(x=>on&&x.plans&&setD(x)).catch(()=>{});get();const t=setInterval(()=>{if(document.visibilityState==='visible')get()},180000);return()=>{on=false;clearInterval(t)}},[]);
   const tiersOf=(id:string):Tier[]=>d?.tiers?.[id]?.length?d.tiers[id]:(DEFAULT_TIERS[id]||[]);
   /** Price for a plan at a number of people: the listed price is for 100 people, each tier is a percentage of it (Standard and Business each have their own table) (same rounding as the server, in cents). */
   const prices=(id:PlanId,tier=100)=>{const p=d?.plans.find(x=>x.id===id);const base=p?{m:p.monthly,y:p.yearly}:{m:Math.round(PLAN_PRICES[id].monthly*100),y:Math.round(PLAN_PRICES[id].yearly*100)};const pct=tiersOf(id).find(t=>t.n===tier)?.pct??100;const k=(c:number)=>tier===100?c:Math.round(c*pct/100);return {monthly:k(base.m)/100,yearly:k(base.y)/100,perMonthYearly:Math.round(k(base.y)/12)/100}};

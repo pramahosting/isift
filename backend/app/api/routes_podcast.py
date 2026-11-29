@@ -137,7 +137,7 @@ async def podcast_file(rid: str, user: User = Depends(principal), db: AsyncSessi
     head = {"Content-Disposition": f'attachment; filename="{_name(r)}"'}
     if r.storage == "r2":
         from app.services import storage
-        try: obj = storage.client().get_object(Bucket=settings.r2_bucket, Key=r.object_key)
+        try: obj = await asyncio.to_thread(lambda: storage.client().get_object(Bucket=settings.r2_bucket, Key=r.object_key))
         except Exception: raise HTTPException(502, "Cloud storage could not be reached. Try again shortly.")
         return StreamingResponse(obj["Body"].iter_chunks(1024 * 1024), media_type=r.mimetype or "audio/webm", headers={**head, "Content-Length": str(obj["ContentLength"])})
     if r.storage == "database":

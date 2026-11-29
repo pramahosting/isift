@@ -47,7 +47,7 @@ else:
     def _connect_kwargs(url: str) -> dict:
         _args, kw = engine.dialect.create_connect_args(make_url(url))
         kw = dict(kw); kw.pop("prepared_statement_cache_size", None)
-        kw.update(pg_connect_args(url)); kw.setdefault("timeout", float(os.environ.get("DB_CONNECT_TIMEOUT", "6")))
+        kw.update(pg_connect_args(url)); kw.setdefault("timeout", float(os.environ.get("DB_CONNECT_TIMEOUT", "15")))
         return kw
 
     async def _create_connection():
@@ -56,7 +56,12 @@ else:
             i = (start + step) % n
             if step and failover.bad_until.get(i, 0) > time.time(): continue
             try:
-                conn = await asyncpg.connect(connection_class=_Tagged, **_connect_kwargs(failover.urls[i]))
+                try: conn = await asyncpg.connect(connection_class=_Tagged, **_connect_kwargs(failover.urls[i]))
+                except (asyncio.TimeoutError, OSError, ConnectionError) as first:
+                    # A sleeping serverless database can take longer than the timeout to wake: try the same one again before treating it as down.
+                    log.warning("Database %d (%s) slow to answer (%s); trying once more", i, make_url(failover.urls[i]).host, type(first).__name__)
+                    await asyncio.sleep(1.0)
+                    conn = await asyncpg.connect(connection_class=_Tagged, **{**_connect_kwargs(failover.urls[i]), "timeout": float(os.environ.get("DB_CONNECT_TIMEOUT_RETRY", "30"))})
             except errs as e:
                 last = e; failover.bad_until[i] = time.time() + 600
                 log.warning("Database %d (%s) not usable: %s", i, make_url(failover.urls[i]).host, str(e)[:160]); continue

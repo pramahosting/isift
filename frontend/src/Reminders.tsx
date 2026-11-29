@@ -12,7 +12,7 @@ const mark=(k:string)=>{try{const s=seen();s[k]=Date.now();for(const x of Object
 export function Reminders({request}:{request:any}){
   const [list,setList]=useState<Mt[]>([]);const [due,setDue]=useState<Mt[]>([]);const [perm,setPerm]=useState<string>(()=>{try{return 'Notification' in window?Notification.permission:'denied'}catch{return 'denied'}});
   const snoozed=useRef<Record<string,number>>({});
-  useEffect(()=>{let on=true;const get=()=>request('/meetings').then((m:any)=>{if(on&&Array.isArray(m))setList(m)}).catch(()=>{});get();const t=setInterval(get,60000);return()=>{on=false;clearInterval(t)}},[]);
+  useEffect(()=>{let on=true;const get=()=>request('/meetings').then((m:any)=>{if(on&&Array.isArray(m))setList(m)}).catch(()=>{});get();const t=setInterval(()=>{if(document.visibilityState==='visible')get()},120000);return()=>{on=false;clearInterval(t)}},[]);
   useEffect(()=>{
     const check=()=>{const now=Date.now();const s=seen();const out:Mt[]=[];
       for(const m of list){if(m.status==='cancelled'||!m.start_at)continue;const st=new Date(m.start_at).getTime();const mins=(st-now)/60000;

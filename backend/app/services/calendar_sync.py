@@ -5,7 +5,7 @@ Only eligible events are stored (private, cancelled and all-day events are exclu
 before processing, same as briefings). Existing meetings are updated when the
 calendar changes, and meetings removed or cancelled in the calendar are marked cancelled.
 """
-import logging
+import asyncio, logging
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from app.core.tz import zone
@@ -71,7 +71,7 @@ async def feed_events(db: AsyncSession, user_id: str, start: datetime, end: date
                 text = await caldav.fetch_text(rs._dec(it["url"]), rs._dec(it["username"]), rs._dec(it["password"]), start, end)
             else:
                 text = await ics_feed.fetch_text(rs._dec(it["url"]))
-            out += machine.events_from_ics_text(text, start, end); it["ok"] = True; it["error"] = None
+            out += await asyncio.to_thread(machine.events_from_ics_text, text, start, end); it["ok"] = True; it["error"] = None
         except (ics_feed.FeedError, caldav_error()) as exc:
             it["ok"] = False; it["error"] = str(exc); errors.append(f"{it.get('label') or it.get('provider')}: {exc}")
         it["at"] = datetime.now(timezone.utc).isoformat()

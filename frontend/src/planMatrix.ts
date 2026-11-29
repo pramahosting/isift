@@ -8,7 +8,7 @@ const API=()=>import.meta.env.VITE_API_BASE||(import.meta.env.VITE_DEMO_MODE==='
 
 export function usePlanMatrix():PM|null{
   const [d,setD]=useState<PM|null>(null);
-  useEffect(()=>{let on=true;const get=()=>fetch(API()+'/plan-matrix?t='+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(x=>on&&x?.plans&&setD(x)).catch(()=>{});get();const t=setInterval(get,30000);return()=>{on=false;clearInterval(t)}},[]);
+  useEffect(()=>{let on=true;const get=()=>fetch(API()+'/plan-matrix?t='+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(x=>on&&x?.plans&&setD(x)).catch(()=>{});get();const t=setInterval(()=>{if(document.visibilityState==='visible')get()},180000);return()=>{on=false;clearInterval(t)}},[]);
   return d;
 }
 export type Need={module?:string|string[];limit?:string};

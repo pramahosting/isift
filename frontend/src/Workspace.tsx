@@ -133,9 +133,9 @@ function NewChat({request,onClose,onOpen}:{request:any;onClose:()=>void;onOpen:(
 export function ChatPage({request,initial}:{request:any;initial?:string}){
   const [chs,setChs]=useState<any[]>([]);const [cur,setCur]=useState(initial||'');const [msgs,setMsgs]=useState<any[]>([]);const [text,setText]=useState('');const [err,setErr]=useState('');const end=useRef<HTMLDivElement>(null);const [newOpen,setNewOpen]=useState(false);
   const loadCh=useCallback(()=>request('/chat/channels').then(setChs).catch(()=>{}),[request]);
-  useEffect(()=>{loadCh();const t=setInterval(loadCh,6000);return()=>clearInterval(t)},[loadCh]);
+  useEffect(()=>{loadCh();const t=setInterval(()=>{if(document.visibilityState==='visible')loadCh()},15000);return()=>clearInterval(t)},[loadCh]);
   useEffect(()=>{if(initial)setCur(initial)},[initial]);
-  useEffect(()=>{if(!cur){setMsgs([]);return}let on=true;const pull=()=>request(`/chat/channels/${cur}/messages`).then((m:any[])=>{if(on)setMsgs(p=>p.length===m.length&&p[p.length-1]?.id===m[m.length-1]?.id?p:m)}).catch(()=>{});setMsgs([]);pull();const t=setInterval(pull,2500);return()=>{on=false;clearInterval(t)}},[cur,request]);
+  useEffect(()=>{if(!cur){setMsgs([]);return}let on=true;const pull=()=>request(`/chat/channels/${cur}/messages`).then((m:any[])=>{if(on)setMsgs(p=>p.length===m.length&&p[p.length-1]?.id===m[m.length-1]?.id?p:m)}).catch(()=>{});setMsgs([]);pull();const t=setInterval(()=>{if(document.visibilityState==='visible')pull()},4000);return()=>{on=false;clearInterval(t)}},[cur,request]);
   useEffect(()=>{end.current?.scrollIntoView({block:'end'})},[msgs.length]);
   const send=async(e:React.FormEvent)=>{e.preventDefault();const t=text.trim();if(!t||!cur)return;setText('');setErr('');try{await request(`/chat/channels/${cur}/messages`,{method:'POST',body:JSON.stringify({text:t})});const m=await request(`/chat/channels/${cur}/messages`);setMsgs(m);loadCh()}catch(x:any){setErr(x.message);setText(t)}};
   const ch=chs.find(c=>c.id===cur);

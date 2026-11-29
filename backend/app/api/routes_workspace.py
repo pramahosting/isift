@@ -155,17 +155,30 @@ async def _my_channel(db, user, cid) -> Channel:
     if not ch or user.id not in (ch.member_ids or []): raise HTTPException(404, "Conversation not found")
     return ch
 
-async def _channel_out(db, user, ch: Channel) -> dict:
-    members = [(u.id, u.display_name or u.email) for u in (await db.execute(select(User).where(User.id.in_(ch.member_ids or [])))).scalars().all()]
+def _channel_row(user, ch: Channel, names: dict, last) -> dict:
+    members = [(i, names[i]) for i in (ch.member_ids or []) if i in names]
     others = [n for i, n in members if i != user.id]
-    last = (await db.execute(select(ChatMessage).where(ChatMessage.channel_id == ch.id).order_by(ChatMessage.created_at.desc()).limit(1))).scalars().first()
     return {"id": ch.id, "kind": ch.kind, "name": ch.name or ", ".join(others) or "Just you", "members": [n for _, n in members],
             "last": ({"text": last.text[:80], "at": _utc(last.created_at), "sender": last.sender_name} if last else None), "updated": _utc(last.created_at if last else ch.created_at)}
 
+async def _channel_out(db, user, ch: Channel) -> dict:
+    names = {u.id: (u.display_name or u.email) for u in (await db.execute(select(User).where(User.id.in_(ch.member_ids or [])))).scalars().all()}
+    last = (await db.execute(select(ChatMessage).where(ChatMessage.channel_id == ch.id).order_by(ChatMessage.created_at.desc()).limit(1))).scalars().first()
+    return _channel_row(user, ch, names, last)
+
 @router.get("/chat/channels")
 async def list_channels(user: User = Depends(principal), db: AsyncSession = Depends(get_db)):
-    rows = [c for c in (await db.execute(select(Channel))).scalars().all() if user.id in (c.member_ids or [])]
-    out = [await _channel_out(db, user, c) for c in rows]
+    """Only this person's channels are read (the id test in SQL narrows it; the exact check follows), and members and last messages come in two queries in total, not two per channel."""
+    from sqlalchemy import String, cast
+    rows = [c for c in (await db.execute(select(Channel).where(cast(Channel.member_ids, String).like(f"%{user.id}%")))).scalars().all() if user.id in (c.member_ids or [])]
+    if not rows: return []
+    ids = {i for c in rows for i in (c.member_ids or [])}
+    names = {u.id: (u.display_name or u.email) for u in (await db.execute(select(User).where(User.id.in_(ids)))).scalars().all()}
+    newest = (select(ChatMessage.channel_id.label("cid"), func.max(ChatMessage.created_at).label("at")).where(ChatMessage.channel_id.in_([c.id for c in rows])).group_by(ChatMessage.channel_id).subquery())
+    msgs = (await db.execute(select(ChatMessage).join(newest, (ChatMessage.channel_id == newest.c.cid) & (ChatMessage.created_at == newest.c.at)))).scalars().all()
+    last = {}
+    for m in msgs: last.setdefault(m.channel_id, m)
+    out = [_channel_row(user, c, names, last.get(c.id)) for c in rows]
     return sorted(out, key=lambda c: c["updated"], reverse=True)
 
 @router.post("/chat/channels")

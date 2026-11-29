@@ -263,13 +263,25 @@ async def _user_from_token(token: str | None) -> User | None:
 # ---- signalling hub (one server process; rooms are small) ----
 HUB: dict[str, dict] = {}
 
-async def _send(ws: WebSocket, msg: dict):
-    try: await ws.send_text(json.dumps(msg))
+SEND_TIMEOUT = 5.0      # seconds: a connection that cannot take a message in this time is dropped, so one stalled person cannot hold up everybody else
+
+async def _send(ws: WebSocket, msg: dict, _text: str | None = None):
+    try: await asyncio.wait_for(ws.send_text(_text if _text is not None else json.dumps(msg)), SEND_TIMEOUT)
+    except asyncio.TimeoutError:
+        try: await ws.close()
+        except Exception: pass
     except Exception: pass
 
+async def _fanout(sockets, msg: dict):
+    """Send one message to many connections at the same time (the text is encoded once)."""
+    socks = list(sockets)
+    if not socks: return
+    if len(socks) == 1: return await _send(socks[0], msg)
+    text = json.dumps(msg)
+    await asyncio.gather(*(_send(w, msg, text) for w in socks))
+
 async def _broadcast(code: str, msg: dict, skip: str | None = None):
-    for pid, p in list(HUB.get(code, {}).get("peers", {}).items()):
-        if pid != skip: await _send(p["ws"], msg)
+    await _fanout([p["ws"] for pid, p in list(HUB.get(code, {}).get("peers", {}).items()) if pid != skip], msg)
 
 _FAILS: dict[str, list[float]] = {}      # wrong passcode attempts per room
 
@@ -309,8 +321,7 @@ def _collab_meta(state: dict, with_content: bool = True) -> dict:
 
 async def _collab_send(state: dict, msg: dict, skip: str | None = None):
     """Shared-file messages go to everyone in the meeting except webinar attendees (they only watch)."""
-    for i, p in list(state["peers"].items()):
-        if i != skip and not p.get("attendee"): await _send(p["ws"], msg)
+    await _fanout([p["ws"] for i, p in list(state["peers"].items()) if i != skip and not p.get("attendee")], msg)
 
 async def _collab_end(state: dict, reason: str):
     c = state.pop("collab", None)
@@ -449,11 +460,9 @@ def _view(state: dict, gid: str | None) -> list[tuple[str, dict]]:
 
 async def _to_view(state: dict, gid: str | None, msg: dict, skip: str | None = None):
     if state.get("webinar") and msg.get("id") in state.get("attendee_ids", ()) and msg.get("type") in _WLIVE.QUIET:
-        for i, p in _view(state, gid):                  # webinar: what a watching attendee does is told to the host side only
-            if i != skip and _WLIVE.staff(p): await _send(p["ws"], msg)
+        await _fanout([p["ws"] for i, p in _view(state, gid) if i != skip and _WLIVE.staff(p)], msg)      # webinar: what a watching attendee does is told to the host side only
         return
-    for i, p in _view(state, gid):
-        if i != skip: await _send(p["ws"], msg)
+    await _fanout([p["ws"] for i, p in _view(state, gid) if i != skip], msg)
 
 def _ends_at(state: dict) -> str | None:
     g = state.get("groups"); return g.get("ends_at") if g else None
@@ -1216,7 +1225,7 @@ async def _serve_recording(db, row, disposition: str):
     if rec.storage == "r2":
         from app.services import storage
         try:
-            obj = storage.client().get_object(Bucket=settings.r2_bucket, Key=rec.object_key)
+            obj = await asyncio.to_thread(lambda: storage.client().get_object(Bucket=settings.r2_bucket, Key=rec.object_key))
         except Exception: raise HTTPException(502, "Cloud storage could not be reached. Check Admin Console > Recording storage.")
         ext = ".mp4" if rec.mimetype == "video/mp4" else ".webm"
         return StreamingResponse(obj["Body"].iter_chunks(1024 * 1024), media_type=rec.mimetype or "video/webm", headers={"Content-Disposition": f'{disposition}; filename="{fname}{ext}"', "Content-Length": str(obj["ContentLength"])})

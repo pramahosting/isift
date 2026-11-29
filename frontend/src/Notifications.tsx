@@ -22,7 +22,7 @@ export function Notifications({request}:{request:any}){
   const turnOff=async()=>{setPbusy(true);await disablePush(request);setOn(false);setPmsg('Notifications are off on this device.');setPbusy(false)};
   const test=async()=>{setPmsg('');try{await request('/push/test',{method:'POST'});setPmsg('Test sent. It should appear in a few seconds.')}catch(e:any){setPmsg(e.message)}};
   const poll=()=>request('/notifications').then((r:any)=>setD(r)).catch(()=>{});
-  useEffect(()=>{poll();const t=setInterval(poll,10000);const f=()=>poll();window.addEventListener('focus',f);return()=>{clearInterval(t);window.removeEventListener('focus',f)}},[]);
+  useEffect(()=>{poll();const t=setInterval(()=>{if(document.visibilityState==='visible')poll()},30000);const f=()=>poll();window.addEventListener('focus',f);return()=>{clearInterval(t);window.removeEventListener('focus',f)}},[]);
   useEffect(()=>{if(!open)return;const h=(e:MouseEvent)=>{if(box.current&&!box.current.contains(e.target as Node))setOpen(false)};document.addEventListener('mousedown',h);return()=>document.removeEventListener('mousedown',h)},[open]);
   const read=(ids?:string[])=>request('/notifications/read',{method:'POST',body:JSON.stringify(ids?{ids}:{all:true})}).then(poll).catch(()=>{});
   const open1=(i:Item)=>{read([i.id]);setOpen(false);if(i.url&&!goTo(i.url))window.open(i.url,'_blank','noopener')};

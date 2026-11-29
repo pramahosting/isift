@@ -115,7 +115,20 @@ async def need_commbox(user, db) -> None:
     if not (await limits(db, user))["commbox"]: raise HTTPException(403, "Commbox (mail, calendar and contacts) is not included in the Basic plan. Upgrade your plan, or ask an administrator to allow it for you.")
 
 # ---- storage: documents, whiteboards and cloud recordings ----
-async def storage_used(db, user) -> int:
+_STORAGE_CACHE: dict[str, tuple[float, int]] = {}      # user id -> (when, bytes): summing every document's length is slow, so a save does not repeat it
+_STORAGE_TTL = 60.0
+
+async def storage_used(db, user, fresh: bool = True) -> int:
+    """fresh=False may use an answer up to a minute old (frequent small edits); anything shown to a person or any big addition asks again."""
+    import time
+    hit = _STORAGE_CACHE.get(user.id)
+    if not fresh and hit and time.time() - hit[0] < _STORAGE_TTL: return hit[1]
+    total = await _storage_used_now(db, user)
+    if len(_STORAGE_CACHE) > 5000: _STORAGE_CACHE.clear()
+    _STORAGE_CACHE[user.id] = (time.time(), total)
+    return total
+
+async def _storage_used_now(db, user) -> int:
     """Bytes this person keeps in iSift: the text of their Docs and whiteboards plus cloud recordings of meetings they host and cloud podcast recordings."""
     from sqlalchemy import select, func
     from app.models import Note, Room, RoomRecording
@@ -130,7 +143,7 @@ async def check_storage(db, user, adding: int) -> None:
     from fastapi import HTTPException
     if adding <= 0 or user is None: return
     mb = (await limits(db, user))["storage_mb"]
-    if mb and await storage_used(db, user) + adding > mb * 1024 * 1024:
+    if mb and await storage_used(db, user, fresh=adding > 50_000) + adding > mb * 1024 * 1024:
         raise HTTPException(403, f"Your storage is full ({mb} MB). Delete old documents or recordings to make room, upgrade your plan, or ask an administrator for more.")
 
 # ---- hosted meeting hours a month ----
