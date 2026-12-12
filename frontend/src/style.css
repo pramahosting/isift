@@ -2394,3 +2394,11 @@ html,body{max-width:100%;overflow-x:hidden}
 
 .hero-assurance .nocard-b{color:#000;font-weight:800}
 @media(max-width:380px){.hero-copy h1{font-size:24px}}
+
+/* Sign & Edit: on this device or upload */
+.se-where{border:0;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:8px}
+.se-where legend{font-size:13px;margin-bottom:4px}
+.se-where label{display:flex;gap:6px;align-items:flex-start;flex:1 1 140px;margin:0;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;cursor:pointer}
+.se-where label.on{border-color:#1d4ed8;box-shadow:0 0 0 1px #1d4ed8}
+.se-where input{width:auto;margin:3px 0 0}
+.se-where span{display:flex;flex-direction:column;text-align:left}

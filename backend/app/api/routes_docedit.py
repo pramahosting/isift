@@ -30,6 +30,22 @@ async def inspect(payload: dict, user: User = Depends(principal), db: AsyncSessi
     if kind == "pdf": out["signatures"] = await asyncio.to_thread(de.pdf_signatures, raw)
     return out
 
+@router.post("/local")
+async def local_use(payload: dict, user: User = Depends(principal), db: AsyncSession = Depends(get_db)):
+    """"On this device" mode: the file never arrives here. Only the page count and what was done, so plan limits and usage still apply."""
+    from app.services import entitlements as ent
+    action = payload.get("action")
+    if action == "open":
+        cap = (await ent.limits(db, user))["pdf_pages"]
+        try: n = int(payload.get("pages") or 0)
+        except (TypeError, ValueError): raise HTTPException(400, "The page count is not valid.")
+        if cap and n > cap: raise HTTPException(403, f"This PDF has {n} pages. The Basic plan can open PDFs of up to {cap} pages. Upgrade your plan, or ask an administrator to raise your limit.")
+        if payload.get("count"): await ent.use_document(db, user)
+    elif action == "edit": await ent.bump(db, user.email, "pdf_edited", 1, ref="device:" + str(payload.get("ref") or "")[:64])
+    elif action == "sign": await ent.bump(db, user.email, "pdf_signed", 1)
+    else: raise HTTPException(400, "Unknown action.")
+    return {"ok": True}
+
 @router.post("/apply")
 async def apply(payload: dict, user: User = Depends(principal), db: AsyncSession = Depends(get_db)):
     try: raw = de.b64_in(payload.get("data")); kind = de.kind_of(payload.get("name"), raw)

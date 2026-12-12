@@ -10,7 +10,14 @@
   },
   "dependencies": {
     "@azure/msal-browser": "4.13.1",
+    "@signpdf/placeholder-pdf-lib": "^4.1.0",
+    "@signpdf/signer-p12": "^4.1.0",
+    "@signpdf/signpdf": "^4.1.0",
+    "@signpdf/utils": "^4.1.0",
+    "buffer": "^6.0.3",
     "lucide-react": "0.468.0",
+    "node-forge": "^1.4.4",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "react": "19.1.0",
     "react-dom": "19.1.0"
